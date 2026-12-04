@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [1.9.0] - 04-12-26
+
 ### Added
 * Add `set_run_as_user()` to `crud.common.utils` to disable `run_as_user`
   for a router session (TNTP-9700).
@@ -17,6 +19,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Fixed
 * Fix a `crud.get()` performance regression after write-heavy workloads
   (TNTP-10326).
+* Pass `timeout` and `request_timeout` to batch and merger calls used by
+  `crud.*_many`, `crud.select()` and `crud.pairs()`, validate
+  `request_timeout <= timeout`, and return errors from failed futures instead
+  of end of data (#521).
+* Reset stale bucket routes after an asynchronous `BucketRefError`, so
+  `crud.insert_many()`, `crud.replace_many()` and `crud.upsert_many()` recover
+  after a bucket move (#513).
+* Return all bucket_ref errors from `crud.*_many` methods instead of only the
+  first one (#514).
 
 ## [1.8.0] - 14-10-26
 
