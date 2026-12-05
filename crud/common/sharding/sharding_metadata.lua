@@ -6,6 +6,7 @@ local call = require('crud.common.call')
 local const = require('crud.common.const')
 local utils = require('crud.common.utils')
 local dev_checks = require('crud.common.dev_checks')
+local schema = require('crud.schema')
 local router_cache = require('crud.common.sharding.router_metadata_cache')
 local storage_cache = require('crud.common.sharding.storage_metadata_cache')
 local sharding_func = require('crud.common.sharding.sharding_func')
@@ -49,6 +50,9 @@ end
 
 -- Return a map with metadata or nil when spaces box.space._ddl_sharding_key and
 -- box.space._ddl_sharding_func are not available on storage.
+-- Sharding metadata of system spaces is not exported: it is internal (e.g. the
+-- crud.idempotency marker spaces are registered in _ddl_sharding_key, see
+-- crud/idempotency/spaces.lua) and must not reach the router sharding caches.
 function sharding_metadata_module.fetch_on_storage()
     local sharding_key_space = box.space._ddl_sharding_key
     local sharding_func_space = box.space._ddl_sharding_func
@@ -65,6 +69,10 @@ function sharding_metadata_module.fetch_on_storage()
             local sharding_key_def = tuple[sharding_utils.SPACE_SHARDING_KEY_FIELDNO]
             local space = box.space[space_name]
 
+            if schema.system_spaces[space_name] then
+                goto continue
+            end
+
             if space ~= nil then
                 local space_format = space:format()
                 metadata_map[space_name] = {
@@ -77,16 +85,21 @@ function sharding_metadata_module.fetch_on_storage()
                          'Ensure that you did a proper cleanup after DDL space drop.',
                          space_name)
             end
+            ::continue::
         end
     end
 
     if sharding_func_space ~= nil then
         for _, tuple in sharding_func_space:pairs() do
             local space_name = tuple[sharding_utils.SPACE_NAME_FIELDNO]
+            if schema.system_spaces[space_name] then
+                goto continue
+            end
             local sharding_func_def = sharding_utils.extract_sharding_func_def(tuple)
             metadata_map[space_name] = metadata_map[space_name] or {}
             metadata_map[space_name].sharding_func_def = sharding_func_def
             metadata_map[space_name].sharding_func_hash = storage_cache.get_sharding_func_hash(space_name)
+            ::continue::
         end
     end
 
