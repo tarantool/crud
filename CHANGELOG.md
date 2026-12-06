@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Changed
+* Drop the `checks` dependency. It is bundled with Tarantool 2.11.0 or
+  newer, which the `vshard` dependency already requires.
+
 ## [1.9.0] - 04-12-26
 
 ### Added
