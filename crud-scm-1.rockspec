@@ -11,7 +11,6 @@ description = {
 
 dependencies = {
     'lua ~> 5.1',
-    'checks >= 3.3.0-1',
     'errors >= 2.2.1-1',
     'vshard >= 1.0.0-1',
 }
