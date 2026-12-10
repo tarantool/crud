@@ -139,19 +139,32 @@ local function select_readview_on_storage(space_name, index_id, conditions, opts
         return ReadviewError:assert(false, "Space %q doesn't exist", space_name)
     end
 
-    local space = box.space[space_name]
-    if space == nil then
-        return ReadviewError:assert(false, "Space %q doesn't exist", space_name)
-    end
-    space_readview.format = space:format()
-
     local index_readview = space_readview.index[index_id]
     if index_readview == nil then
         return ReadviewError:assert(false, "Index with ID %s doesn't exist", index_id)
     end
-    local index = space.index[index_id]
-    if index == nil then
-        return ReadviewError:assert(false, "Index with ID %s doesn't exist", index_id)
+
+    -- space.format and index.parts were added in
+    -- https://github.com/tarantool/tarantool/commit/d7f70ce1bbacebe27f85754f6b88ad0eb8f86d20
+    -- For older versions, retrieve them from the original space.
+    if space_readview.format == nil then
+        local space = box.space[space_name]
+        if space == nil then
+            return ReadviewError:assert(false, "Space %q doesn't exist", space_name)
+        end
+        for index_id, index_readview in pairs(space_readview.index) do
+            if type(index_id) == 'number' and index_readview.parts == nil then
+                local index = space.index[index_id]
+                if index == nil then
+                    return ReadviewError:assert(false, "Index with ID %s doesn't exist", index_id)
+                end
+                index_readview.parts = table.deepcopy(index.parts)
+            end
+        end
+        local space_format = space:format()
+        space_readview.format = function()
+            return space_format
+        end
     end
 
     -- Sharding metadata could have changed since the read view was created
@@ -165,7 +178,7 @@ local function select_readview_on_storage(space_name, index_id, conditions, opts
         return nil, err
     end
 
-    local filter_func, err = select_filters.gen_func(space, index, conditions, {
+    local filter_func, err = select_filters.gen_func(space_readview, index_readview, conditions, {
         tarantool_iter = opts.tarantool_iter,
         scan_condition_num = opts.scan_condition_num,
     })
@@ -174,14 +187,13 @@ local function select_readview_on_storage(space_name, index_id, conditions, opts
     end
 
     -- execute select
-    local resp, err = select_executor.execute(space, index, filter_func, {
+    local resp, err = select_executor.execute(space_readview, index_readview, filter_func, {
         scan_value = opts.scan_value,
         after_tuple = opts.after_tuple,
         tarantool_iter = opts.tarantool_iter,
         limit = opts.limit,
         yield_every = opts.yield_every,
         readview = true,
-        readview_index = index_readview,
     })
     if err ~= nil then
         return ReadviewError:assert(false, "Failed to execute select: %s", err)
