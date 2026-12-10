@@ -10,11 +10,8 @@ local pgroup = t.group('pairs_readview', helpers.backend_matrix({
 }))
 
 pgroup.before_all(function(g)
-
-    if (not helpers.tarantool_version_at_least(2, 11, 0))
-    or (not require('luatest.tarantool').is_enterprise_package()) then
-        t.skip('Readview is supported only for Tarantool Enterprise starting from v2.11.0')
-    end
+    t.skip_if(not crud_utils.tarantool_supports_readview(),
+              'readview is not supported')
 
     helpers.start_default_cluster(g, 'srv_select')
 

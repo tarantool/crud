@@ -2208,7 +2208,7 @@ Read views can be used to make complex analytical queries. This reduces the load
 Read views have the following limitations:
 
   * Only the memtx engine is supported.
-  * Read view can be used starting from Tarantool Enterprise v2.11.0.
+  * Read view can be used starting from Tarantool Enterprise Edition 2.11.0 or Tarantool Community Edition 3.9.0.
   * There is no clusterwide readview support. For a sharded cluster, we open a readview on each storage. Due to a cluster's distributed nature, it is not guaranteed that they will open simultaneously.
 
 #### Creating a read view

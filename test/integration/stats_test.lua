@@ -2,6 +2,7 @@ local clock = require('clock')
 local helpers = require('test.helper')
 local t = require('luatest')
 
+local crud_utils = require('crud.common.utils')
 local stats_registry_utils = require('crud.stats.registry_utils')
 
 local matrix = helpers.backend_matrix({
@@ -654,10 +655,8 @@ local prepare_select_data = function(g)
 end
 
 local is_readview_supported = function()
-    if (not helpers.tarantool_version_at_least(2, 11, 0))
-    or (not require('luatest.tarantool').is_enterprise_package()) then
-        t.skip('Readview is supported only for Tarantool Enterprise starting from v2.11.0')
-    end
+    t.skip_if(not crud_utils.tarantool_supports_readview(),
+              'readview is not supported')
 end
 
 local select_cases = {
