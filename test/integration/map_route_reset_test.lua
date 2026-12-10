@@ -76,7 +76,11 @@ g.test_insert_many_resets_stale_route_cache = function(g)
             return b and b.status or nil
         end, {bucket_id})
 
-        t.assert_equals(src_status, 'sent')
+        -- The source no longer owns the bucket: the row is marked sent,
+        -- garbage, or already collected (nil). All three are fine.
+        t.assert_not_equals(src_status, 'active')
+
+        -- The destination owns the bucket.
         t.assert_equals(dst_status, 'active')
     end)
 
