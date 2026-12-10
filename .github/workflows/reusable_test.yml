@@ -32,11 +32,11 @@ jobs:
         with:
           name: ${{ inputs.artifact_name }}
 
-      # All dependencies for tarantool are already installed in Ubuntu 20.04.
+      # All dependencies for tarantool are already installed in Ubuntu 24.04.
       # Check package dependencies when migrating to other OS version.
       - name: Install Tarantool
         run: |
-          sudo dpkg -i tarantool_*.deb tarantool-common_*.deb tarantool-dev_*.deb
+          sudo dpkg -i tarantool*.deb
           tarantool --version
 
       - name: Setup tt
