@@ -277,6 +277,28 @@ pgroup_storage.test_gh_310_ddl_func_record_delete_removes_cache_entry = function
     t.assert_equals(hash, nil)
 end
 
+-- crud.init_storage() creates internal spaces with a bucket_id field and a
+-- bucket_id index, so a ddl.get_schema() -> ddl.set_schema() round trip
+-- stays valid only if the marker spaces carry sharding metadata.
+pgroup_storage.test_idempotency_marker_spaces_ddl_round_trip = function(g)
+    local storage = g.cluster:server('s1-master')
+
+    local _, err = storage:eval([[
+        local ddl = require('ddl')
+
+        local current_schema, err = ddl.get_schema()
+        if err ~= nil then
+            error(err)
+        end
+
+        local _, err = ddl.set_schema(current_schema)
+        if err ~= nil then
+            error(err)
+        end
+    ]])
+    t.assert_equals(err, nil)
+end
+
 -- Test storage hash metadata mechanisms are ok after code reload.
 
 local reload_cases = {

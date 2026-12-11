@@ -86,15 +86,35 @@ return {
                 return
             end
 
+            -- Seed sharding metadata only for spaces that already exist:
+            -- ddl.set_schema() populates metadata of the spaces it creates, and
+            -- a seeded record makes that insert fail on a duplicate key (ddl
+            -- swallows the error and skips the rest of the space metadata).
             if box.space['_ddl_sharding_key'] ~= nil then
                 box.space['_ddl_sharding_key']:truncate()
-                box.space['_ddl_sharding_key']:insert{'customers', customers_schema.sharding_key}
-                box.space['_ddl_sharding_key']:insert{'customers_pk', customers_pk_schema.sharding_key}
+                if box.space['customers'] ~= nil then
+                    box.space['_ddl_sharding_key']:insert{'customers', customers_schema.sharding_key}
+                end
+                if box.space['customers_pk'] ~= nil then
+                    box.space['_ddl_sharding_key']:insert{'customers_pk', customers_pk_schema.sharding_key}
+                end
+                -- crud.init_storage() registers the idempotency marker spaces
+                -- in _ddl_sharding_key as part of the default cluster state:
+                -- restore the registration here, ddl.set_schema() never
+                -- writes metadata for existing spaces (tarantool/ddl <= 1.7.x
+                -- has no public API for that, upstream issue to be filed).
+                for _, space_name in ipairs({'_crud_idempotency', '_crud_idempotency_vinyl'}) do
+                    if box.space[space_name] ~= nil then
+                        box.space['_ddl_sharding_key']:insert{space_name, {'bucket_id'}}
+                    end
+                end
             end
 
             if box.space['_ddl_sharding_func'] ~= nil then
                 box.space['_ddl_sharding_func']:truncate()
-                box.space['_ddl_sharding_func']:insert{'customers_pk', customers_pk_schema.sharding_func, box.NULL}
+                if box.space['customers_pk'] ~= nil then
+                    box.space['_ddl_sharding_func']:insert{'customers_pk', customers_pk_schema.sharding_func, box.NULL}
+                end
             end
 
             local _, err = ddl.set_schema(schema)
