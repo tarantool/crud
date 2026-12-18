@@ -961,6 +961,8 @@ function helpers.start_tarantool3_cluster(g, cfg)
     cfg.env = {
         ['ENGINE'] = (g.params and g.params.engine),
     }
+    cfg.readview_threads = (g.params and g.params.backend_cfg and
+                            g.params.backend_cfg.readview_threads)
     cfg = tarantool3_config.new(cfg)
 
     g.cfg = cfg
@@ -1323,6 +1325,15 @@ function helpers.backend_matrix(base_matrix, opts)
                 backend_cfg = nil,
             }
         )
+        if opts.test_readview_threads
+        and crud_utils.tarantool_supports_threads() then
+            table.insert(backend_params,
+                {
+                    backend = helpers.backend.CONFIG,
+                    backend_cfg = {readview_threads = true},
+                }
+            )
+        end
     end
 
     local matrix = {}

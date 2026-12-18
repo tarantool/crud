@@ -209,4 +209,6 @@ crud.init_storage = storage.init
 
 crud.stop_storage = storage.stop
 
+crud.cfg_storage = storage.cfg
+
 return crud

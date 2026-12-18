@@ -1,5 +1,6 @@
 local t = require('luatest')
 
+local crud_utils = require('crud.common.utils')
 local stats = require('crud.stats')
 local helpers = require('test.helper')
 
@@ -234,5 +235,61 @@ for name, case in pairs(role_cfg_error_cases) do
 
         t.assert_equals(success, false)
         t.assert_str_contains(tostring(error), case.err_tarantool3)
+    end
+end
+
+local storage_role_cfg_error_prefix = 'Wrong config for role roles.crud-storage: TarantoolRoleConfigurationError: '
+
+local storage_role_cfg_error_cases = {
+    wrong_section_type = {
+        args = 'enabled',
+        err = storage_role_cfg_error_prefix .. 'roles_cfg must be a table',
+    },
+    unknown_field = {
+        args = {stats = true},
+        err = storage_role_cfg_error_prefix .. 'Unknown field \"stats\"',
+    },
+    wrong_type = {
+        args = {readview_thread_group = 42},
+        err = storage_role_cfg_error_prefix ..
+              'Invalid \"readview_thread_group\" field type: expected string, got number',
+    },
+    threads_unsupported = {
+        skip = function()
+            return crud_utils.tarantool_supports_threads(), 'Tarantool supports threads'
+        end,
+        args = {readview_thread_group = 'crud.readview'},
+        err = storage_role_cfg_error_prefix ..
+              '\"readview_thread_group\" field is not supported for Tarantool',
+    },
+    undefined_thread_group = {
+        skip = function()
+            return not crud_utils.tarantool_supports_threads(), 'Tarantool does not support threads'
+        end,
+        args = {readview_thread_group = 'crud.readview'},
+        err = storage_role_cfg_error_prefix ..
+              'Invalid \"readview_thread_group\" field value: \"crud.readview\" is not defined',
+    },
+}
+
+for name, case in pairs(storage_role_cfg_error_cases) do
+    group['test_tarantool3_storage_role_cfg_' .. name] = function(g)
+        helpers.skip_if_not_config_backend(g.params.backend)
+        if case.skip ~= nil then
+            t.skip_if(case.skip())
+        end
+
+        local success, error = pcall(function()
+            local cfg = g.cluster:cfg()
+
+            cfg.groups['storages'].roles_cfg = {
+                ['roles.crud-storage'] = case.args,
+            }
+
+            g.cluster:reload_config(cfg)
+        end)
+
+        t.assert_equals(success, false)
+        t.assert_str_contains(tostring(error), case.err)
     end
 end

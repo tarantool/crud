@@ -1,6 +1,7 @@
 local fiber = require('fiber')
 local checks = require('checks')
 local errors = require('errors')
+local has_threads, threads = pcall(require, 'threads')
 
 local call = require('crud.common.call')
 local const = require('crud.common.const')
@@ -24,11 +25,17 @@ local SELECT_FUNC_NAME = 'select_readview_on_storage'
 local CLOSE_FUNC_NAME = 'readview_close_on_storage'
 local CRUD_CLOSE_FUNC_NAME = utils.get_storage_call(CLOSE_FUNC_NAME)
 
+local THREAD_READVIEW_OPEN_FUNC_NAME = 'crud.readview.open'
+local THREAD_READVIEW_CLOSE_FUNC_NAME = 'crud.readview.close'
+local THREAD_INIT_FUNC_NAME = 'crud.readview.init'
+local THREAD_STOP_FUNC_NAME = 'crud.readview.stop'
+
 if (not utils.tarantool_supports_readview()) or (not has_merger) then
     return {
         new = function()
             return nil, ReadviewError:new("Tarantool does not support readview")
         end,
+        set_thread_group = function() end,
         storage_api = {},
     }
 end
@@ -36,6 +43,23 @@ local select = require('crud.select.compat.select')
 
 local readview = {}
 
+local readview_thread_group
+
+if utils.tarantool_supports_threads() then
+    assert(has_threads)
+    threads.export(THREAD_READVIEW_OPEN_FUNC_NAME, function(readview_id)
+        local stash_readview = stash.get(stash.name.storage_readview)
+        stash_readview[readview_id] = box.read_view.open({id = readview_id})
+    end)
+    threads.export(THREAD_READVIEW_CLOSE_FUNC_NAME, function(readview_id)
+        local stash_readview = stash.get(stash.name.storage_readview)
+        local read_view = stash_readview[readview_id]
+        stash_readview[readview_id] = nil
+        if read_view ~= nil and read_view.status == 'open' then
+            read_view:close()
+        end
+    end)
+end
 
 local function readview_open_on_storage(readview_name)
     if not utils.tarantool_supports_readview() then
@@ -49,6 +73,12 @@ local function readview_open_on_storage(readview_name)
 
     if read_view == nil then
         ReadviewError:assert(false, ("Error creating readview"))
+    end
+
+    if readview_thread_group ~= nil then
+        assert(has_threads)
+        threads.call(readview_thread_group,
+            THREAD_READVIEW_OPEN_FUNC_NAME, {read_view.id})
     end
 
     return {
@@ -82,6 +112,11 @@ local function readview_close_on_storage(info)
     local list = box.read_view.list()
     for k,v in pairs(list) do
         if v.id == readview_id then
+            if readview_thread_group ~= nil then
+                assert(has_threads)
+                threads.call(readview_thread_group,
+                    THREAD_READVIEW_CLOSE_FUNC_NAME, {readview_id})
+            end
             list[k]:close()
             local stash_readview = stash.get(stash.name.storage_readview)
             stash_readview[readview_id] = nil
@@ -93,6 +128,8 @@ local function readview_close_on_storage(info)
 end
 
 local function select_readview_on_storage(space_name, index_id, conditions, opts)
+    assert(readview_thread_group == nil)
+
     dev_checks('string', 'number', '?table', {
         scan_value = 'table|cdata',
         after_tuple = '?table|cdata',
@@ -399,5 +436,39 @@ function readview.new(opts)
     return Readview_obj.create(vshard_router, opts)
 end
 
+if utils.tarantool_supports_threads() then
+    assert(has_threads)
+    local thread_funcs = {
+        [utils.STORAGE_NAMESPACE] = {
+            [SELECT_FUNC_NAME] = select_readview_on_storage,
+        }
+    }
+    threads.export(THREAD_INIT_FUNC_NAME, function()
+        box.iproto.export(thread_funcs)
+    end)
+    threads.export(THREAD_STOP_FUNC_NAME, function()
+        box.iproto.unexport(thread_funcs)
+    end)
+end
+
+function readview.set_thread_group(thread_group)
+    if thread_group == 'tx' then
+        thread_group = nil
+    end
+    ReadviewError:assert(
+        utils.tarantool_supports_threads() or thread_group == nil,
+        "Tarantool does not support application threads"
+    )
+    if readview_thread_group ~= thread_group then
+        if readview_thread_group ~= nil then
+            threads.call(readview_thread_group, THREAD_STOP_FUNC_NAME)
+        end
+        readview_thread_group = thread_group
+        if readview_thread_group ~= nil then
+            threads.eval(readview_thread_group, [[require('crud.readview')]])
+            threads.call(readview_thread_group, THREAD_INIT_FUNC_NAME)
+        end
+    end
+end
 
 return readview
