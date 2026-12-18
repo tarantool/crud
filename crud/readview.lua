@@ -123,13 +123,16 @@ local function select_readview_on_storage(space_name, index_id, conditions, opts
         }
     end
 
-    local list = box.read_view.list()
-    local space_readview
-
-    for k,v in pairs(list) do
+    local read_view
+    for _, v in pairs(box.read_view.list()) do
         if v.id == opts.readview_id then
-            space_readview = list[k].space[space_name]
+            read_view = v
         end
+    end
+
+    local space_readview
+    if read_view ~= nil then
+        space_readview = read_view.space[space_name]
     end
 
     if space_readview == nil then
@@ -151,10 +154,12 @@ local function select_readview_on_storage(space_name, index_id, conditions, opts
         return ReadviewError:assert(false, "Index with ID %s doesn't exist", index_id)
     end
 
-    local _, err = sharding.check_sharding_hash(space_name,
-                                                opts.sharding_func_hash,
-                                                opts.sharding_key_hash,
-                                                opts.skip_sharding_hash_check)
+    -- Sharding metadata could have changed since the read view was created
+    -- so we must check the hashes against the read view, not the box.
+    local _, err = sharding.check_readview_sharding_hash(read_view, space_name,
+                                                         opts.sharding_func_hash,
+                                                         opts.sharding_key_hash,
+                                                         opts.skip_sharding_hash_check)
 
     if err ~= nil then
         return nil, err

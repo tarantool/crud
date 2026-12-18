@@ -98,6 +98,36 @@ function storage_metadata_cache.get_sharding_key_hash(space_name)
     return get_sharding_hash(space_name, KEY)
 end
 
+-- Computes the sharding hash for the given space from the given read view.
+-- Read views are immutable so we don't cache the result.
+local function get_readview_sharding_hash(read_view, space_name, section)
+    local ddl_space_readview = read_view.space[ddl_space[section]]
+    if ddl_space_readview == nil then
+        return nil
+    end
+
+    local tuple = ddl_space_readview.index[0]:get({space_name})
+    if tuple == nil then
+        return nil
+    end
+
+    local sharding_def
+    if section == FUNC then
+        sharding_def = utils.extract_sharding_func_def(tuple)
+    else
+        sharding_def = tuple[utils.SPACE_SHARDING_KEY_FIELDNO]
+    end
+    return utils.compute_hash(sharding_def)
+end
+
+function storage_metadata_cache.get_readview_sharding_func_hash(read_view, space_name)
+    return get_readview_sharding_hash(read_view, space_name, FUNC)
+end
+
+function storage_metadata_cache.get_readview_sharding_key_hash(read_view, space_name)
+    return get_readview_sharding_hash(read_view, space_name, KEY)
+end
+
 function storage_metadata_cache.drop_caches()
     cache_data = {}
 end

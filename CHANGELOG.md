@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 * Enable readview operations for Tarantool Community Edition 3.9 and
   newer (#537)
 
+### Fixed
+* Fixed a bug when `readview:select()` and `readview:pairs()` could silently
+  skip tuples matching the search criteria if the sharding function was updated
+  after the readview creation (#539).
+
 ## [1.9.0] - 04-12-26
 
 ### Added

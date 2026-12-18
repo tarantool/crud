@@ -227,14 +227,8 @@ function sharding.tuple_set_and_return_bucket_id(vshard_router, tuple, space, sp
     return sharding_data
 end
 
-function sharding.check_sharding_hash(space_name, sharding_func_hash, sharding_key_hash, skip_sharding_hash_check)
-    if skip_sharding_hash_check == true then
-        return true
-    end
-
-    local storage_func_hash = storage_metadata_cache.get_sharding_func_hash(space_name)
-    local storage_key_hash = storage_metadata_cache.get_sharding_key_hash(space_name)
-
+local function compare_sharding_hash(space_name, sharding_func_hash, sharding_key_hash,
+                                     storage_func_hash, storage_key_hash)
     if storage_func_hash ~= sharding_func_hash or storage_key_hash ~= sharding_key_hash then
         local err_msg = ('crud: Sharding hash mismatch for space %s. ' ..
                          'Sharding info will be refreshed after receiving this error. ' ..
@@ -244,6 +238,34 @@ function sharding.check_sharding_hash(space_name, sharding_func_hash, sharding_k
     end
 
     return true
+end
+
+function sharding.check_sharding_hash(space_name, sharding_func_hash, sharding_key_hash, skip_sharding_hash_check)
+    if skip_sharding_hash_check == true then
+        return true
+    end
+
+    local storage_func_hash = storage_metadata_cache.get_sharding_func_hash(space_name)
+    local storage_key_hash = storage_metadata_cache.get_sharding_key_hash(space_name)
+
+    return compare_sharding_hash(space_name, sharding_func_hash, sharding_key_hash,
+                                 storage_func_hash, storage_key_hash)
+end
+
+-- Same as check_sharding_hash, but checks the sharding hash against
+-- the sharding metadata stored in the given read view rather than
+-- the current sharding metadata.
+function sharding.check_readview_sharding_hash(read_view, space_name, sharding_func_hash,
+                                               sharding_key_hash, skip_sharding_hash_check)
+    if skip_sharding_hash_check == true then
+        return true
+    end
+
+    local storage_func_hash = storage_metadata_cache.get_readview_sharding_func_hash(read_view, space_name)
+    local storage_key_hash = storage_metadata_cache.get_readview_sharding_key_hash(read_view, space_name)
+
+    return compare_sharding_hash(space_name, sharding_func_hash, sharding_key_hash,
+                                 storage_func_hash, storage_key_hash)
 end
 
 function sharding.result_needs_sharding_reload(err)
