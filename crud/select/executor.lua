@@ -82,7 +82,6 @@ function executor.execute(space, index, filter_func, opts)
         limit = '?number',
         yield_every = '?number',
         readview = '?boolean',
-        readview_index = '?table'
     })
 
     opts = opts or {}
@@ -149,7 +148,6 @@ function executor.execute(space, index, filter_func, opts)
     end
 
     local tuple
-    local raw_gen, param, state
     local pairs_opts = { iterator = opts.tarantool_iter }
 
     -- Disable native after for readview on Tarantool < 3.x
@@ -161,11 +159,7 @@ function executor.execute(space, index, filter_func, opts)
         pairs_opts.after = opts.after_tuple
     end
 
-    if opts.readview then
-        raw_gen, param, state = opts.readview_index:pairs(value, pairs_opts)
-    else
-        raw_gen, param, state = index:pairs(value, pairs_opts)
-    end
+    local raw_gen, param, state = index:pairs(value, pairs_opts)
     local gen = fun.wrap(function(param, state)
         local next_state, var = raw_gen(param, state)
 

@@ -11,6 +11,19 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 * Drop the `checks` dependency. It is bundled with Tarantool 2.11.0 or
   newer, which the `vshard` dependency already requires.
 
+### Added
+* Enable readview operations for Tarantool Community Edition 3.9 and
+  newer (#537)
+* Implement processing of `readview:select()` and `readview:pairs()` requests
+  in application threads on storage instances. The feature can be enabled with
+  the new configuration option `readview_thread_group` of the Tarantool 3 role
+  `crud-storage`. It requires Tarantool 3.10.0 or newer.
+
+### Fixed
+* Fixed a bug when `readview:select()` and `readview:pairs()` could silently
+  skip tuples matching the search criteria if the sharding function was updated
+  after the readview creation (#539).
+
 ## [1.9.0] - 04-12-26
 
 ### Added

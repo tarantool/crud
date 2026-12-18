@@ -1,5 +1,6 @@
 local t = require('luatest')
 
+local crud_utils = require('crud.common.utils')
 local sharding_utils = require('crud.common.sharding.utils')
 
 local helpers = require('test.helper')
@@ -203,6 +204,79 @@ pgroup_storage.test_sharding_func_hash_is_updated_when_ddl_is_updated = function
 
     t.assert_equals(err, nil)
     t.assert_equals(hash, sharding_utils.compute_hash({body = sharding_func_body}))
+end
+
+local function check_readview_sharding_hash(storage, space_name, set_func, sharding_def_v2)
+    return storage:eval([[
+        local sharding = require('crud.common.sharding')
+        local storage_cache = require('crud.common.sharding.storage_metadata_cache')
+
+        local space_name, set_func, sharding_def_v2 = ...
+
+        -- reset_to_default_schema truncates ddl spaces, which doesn't
+        -- fire on_replace triggers so the cache may be outdated.
+        storage_cache.drop_caches()
+
+        local func_hash_v1 = storage_cache.get_sharding_func_hash(space_name)
+        local key_hash_v1 = storage_cache.get_sharding_key_hash(space_name)
+
+        local rv = box.read_view.open({name = 'test'})
+
+        _G[set_func](space_name, sharding_def_v2)
+
+        local func_hash_v2 = storage_cache.get_sharding_func_hash(space_name)
+        local key_hash_v2 = storage_cache.get_sharding_key_hash(space_name)
+
+        local res = {
+            func_hash_v1 = func_hash_v1,
+            key_hash_v1 = key_hash_v1,
+            func_hash_v2 = func_hash_v2,
+            key_hash_v2 = key_hash_v2,
+            rv_func_hash = storage_cache.get_readview_sharding_func_hash(rv, space_name),
+            rv_key_hash = storage_cache.get_readview_sharding_key_hash(rv, space_name),
+        }
+        res.rv_check_v1_ok, res.rv_check_v1_err = sharding.check_readview_sharding_hash(
+            rv, space_name, func_hash_v1, key_hash_v1)
+        res.rv_check_v2_ok, res.rv_check_v2_err = sharding.check_readview_sharding_hash(
+            rv, space_name, func_hash_v2, key_hash_v2)
+        res.rv_check_skip_ok = sharding.check_readview_sharding_hash(
+            rv, space_name, func_hash_v2, key_hash_v2, true)
+
+        rv:close()
+        return res
+    ]], {space_name, set_func, sharding_def_v2})
+end
+
+local function assert_readview_sharding_hash(res)
+    t.assert_not_equals(res.func_hash_v1 == res.func_hash_v2 and
+                        res.key_hash_v1 == res.key_hash_v2, true)
+    t.assert_equals(res.rv_func_hash, res.func_hash_v1)
+    t.assert_equals(res.rv_key_hash, res.key_hash_v1)
+    t.assert_equals(res.rv_check_v1_ok, true)
+    t.assert_equals(res.rv_check_v1_err, nil)
+    t.assert_equals(res.rv_check_v2_ok, nil)
+    t.assert_equals(res.rv_check_v2_err.class_name, sharding_utils.ShardingHashMismatchError.name)
+    t.assert_equals(res.rv_check_skip_ok, true)
+end
+
+pgroup_storage.test_readview_sharding_key_hash_is_not_updated_when_ddl_is_updated = function(g)
+    t.skip_if(not crud_utils.tarantool_supports_readview(), 'readview is not supported')
+
+    local storage = g.cluster:server('s1-master')
+    local res = check_readview_sharding_hash(storage, 'customers', 'set_sharding_key', {'age'})
+    t.assert_equals(res.key_hash_v2, sharding_utils.compute_hash({'age'}))
+    assert_readview_sharding_hash(res)
+end
+
+pgroup_storage.test_readview_sharding_func_hash_is_not_updated_when_ddl_is_updated = function(g)
+    t.skip_if(not crud_utils.tarantool_supports_readview(), 'readview is not supported')
+
+    local storage = g.cluster:server('s1-master')
+    local sharding_func_body = 'function() return 1 end'
+    local res = check_readview_sharding_hash(storage, 'customers_pk', 'set_sharding_func_body',
+                                             sharding_func_body)
+    t.assert_equals(res.func_hash_v2, sharding_utils.compute_hash({body = sharding_func_body}))
+    assert_readview_sharding_hash(res)
 end
 
 pgroup_storage.test_gh_310_ddl_key_record_delete_removes_cache_entry = function(g)

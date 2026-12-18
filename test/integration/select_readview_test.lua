@@ -11,7 +11,7 @@ local read_scenario = require('test.integration.read_scenario')
 
 local pgroup = t.group('select_readview', helpers.backend_matrix({
     {engine = 'memtx'},
-}))
+}, {test_readview_threads = true}))
 
 local function init_cluster(g)
     helpers.start_default_cluster(g, 'srv_select')
@@ -27,10 +27,9 @@ local function init_cluster(g)
 end
 
 pgroup.before_all(function(g)
-    if (not helpers.tarantool_version_at_least(2, 11, 0))
-    or (not require('luatest.tarantool').is_enterprise_package()) then
-        t.skip('Readview is supported only for Tarantool Enterprise starting from v2.11.0')
-    end
+    t.skip_if(not crud_utils.tarantool_supports_readview(),
+              'readview is not supported')
+
     init_cluster(g)
 end)
 
@@ -2543,19 +2542,9 @@ for case_name_template, case in pairs(gh_373_types_cases) do
     end
 end
 
-pgroup.before_test(
-    'test_select_merger_process_storage_error',
-    read_scenario.before_merger_process_storage_error
-)
-
 pgroup.test_select_merger_process_storage_error = function(g)
     read_scenario.merger_process_storage_error(g, read_impl)
 end
-
-pgroup.after_test(
-    'test_select_merger_process_storage_error',
-    read_scenario.after_merger_process_storage_error
-)
 
 for case_name_template, case in pairs(read_scenario.gh_422_nullability_cases) do
     local case_name = 'test_' .. case_name_template:format('select')

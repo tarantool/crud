@@ -172,14 +172,15 @@ local function fetch_chunk(context, state)
 
     -- change context.func_args too, but it does not matter
     next_func_args[4].after_tuple = cursor.after_tuple
-    local storage_func_name, func_args_ext = utils.prepare_storage_call(func_name, next_func_args)
 
     local next_future, err
     if context.readview then
         next_future, err = context.future_replica.conn:call(
-            storage_func_name, func_args_ext, net_box_opts
+            func_name, next_func_args, net_box_opts
         )
     else
+        local storage_func_name, func_args_ext = utils.prepare_storage_call(
+            func_name, next_func_args)
         next_future, err = replicaset[vshard_call_name](
             replicaset, storage_func_name, func_args_ext, net_box_opts
         )
@@ -292,8 +293,7 @@ local function new_readview(vshard_router, replicasets, readview_info, space, in
             local net_box_opts = {is_async = true, buffer = buf,
                                   skip_header = utils.tarantool_supports_netbox_skip_header_option() or nil}
             func_args[4].readview_id = replicaset_info.id
-            local storage_func_name, func_args_ext = utils.prepare_storage_call(func_name, func_args)
-            local future, err = replica.conn:call(storage_func_name, func_args_ext, net_box_opts)
+            local future, err = replica.conn:call(func_name, func_args, net_box_opts)
             if future == nil and err ~= nil then
                 error(errors.wrap(err))
             end
