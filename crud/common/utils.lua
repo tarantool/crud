@@ -897,6 +897,15 @@ local function determine_enabled_features()
         is_version_ge(major, minor, patch, suffix, commits_since,
                       3, 9, 0, nil, nil)
     )
+
+    -- Support for application threads first appeared in Tarantool 3.7.0,
+    -- but it was marked experimental and lacked many features. The full
+    -- feature set required to run CRUD routers is available only starting
+    -- from 3.10.0.
+    --
+    -- https://github.com/tarantool/tarantool/commit/38a50dddfee4924617e07e7ece3a19645f0a0241
+    enabled_tarantool_features.threads = is_version_ge(major, minor, patch, suffix, commits_since,
+                                                       3, 10, 0, 'entrypoint', 271)
 end
 
 determine_enabled_features()

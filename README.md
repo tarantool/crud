@@ -54,6 +54,7 @@ It also provides the `crud-storage` and `crud-router` roles for
     - [Read view select](#read-view-select)
       - [Read view select conditions](#read-view-select-conditions)
     - [Read view pairs](#read-view-pairs)
+    - [Read view in application threads](#read-view-in-application-threads)
   - [Schema](#schema)
 - [Tarantool 3 roles](#tarantool-3-roles)
   - [Usage](#usage-1)
@@ -2362,6 +2363,39 @@ for _, object in rv:pairs('customers', {{'<=', 'age', 35}}, {use_tomap = true}) 
 end
 rv:close()
 ```
+
+#### Read view in application threads
+
+Starting from Tarantool 3.10.0, storages can process read view `select`
+and `pairs` requests in [application threads](https://www.tarantool.io/en/doc/latest/reference/configuration/configuration_reference/#threads)
+instead of the TX thread. This offloads analytical queries from the TX thread,
+so they don't affect the latency of other requests.
+
+To enable it, define an application thread group on storages and pass its name
+in the `readview_thread_group` option of `crud.cfg_storage()` or of
+the `roles.crud-storage` role:
+
+```yaml
+groups:
+  storages:
+    sharding:
+      roles:
+        - storage
+    threads:
+      groups:
+        - name: crud.readview
+          size: 4
+    roles:
+      - roles.crud-storage
+    roles_cfg:
+      roles.crud-storage:
+        readview_thread_group: crud.readview
+```
+
+Read views are still opened and closed in the TX thread, while their copies
+in the application threads are used to serve the requests. If the thread
+group is not defined or Tarantool doesn't support application threads,
+the role configuration fails.
 
 ### Schema
 

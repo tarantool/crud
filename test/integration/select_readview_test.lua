@@ -11,7 +11,7 @@ local read_scenario = require('test.integration.read_scenario')
 
 local pgroup = t.group('select_readview', helpers.backend_matrix({
     {engine = 'memtx'},
-}))
+}, {test_readview_threads = true}))
 
 local function init_cluster(g)
     helpers.start_default_cluster(g, 'srv_select')

@@ -7,7 +7,7 @@ local read_scenario = require('test.integration.read_scenario')
 
 local pgroup = t.group('pairs_readview', helpers.backend_matrix({
     {engine = 'memtx'},
-}))
+}, {test_readview_threads = true}))
 
 pgroup.before_all(function(g)
     t.skip_if(not crud_utils.tarantool_supports_readview(),

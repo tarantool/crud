@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Added
 * Enable readview operations for Tarantool Community Edition 3.9 and
   newer (#537)
+* Implement processing of `readview:select()` and `readview:pairs()` requests
+  in application threads on storage instances. The feature can be enabled with
+  the new configuration option `readview_thread_group` of the Tarantool 3 role
+  `crud-storage`. It requires Tarantool 3.10.0 or newer.
 
 ### Fixed
 * Fixed a bug when `readview:select()` and `readview:pairs()` could silently
