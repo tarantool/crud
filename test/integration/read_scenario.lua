@@ -585,83 +585,12 @@ local gh_373_read_with_interval_condition_cases = {
 }
 
 
-local function before_merger_process_storage_error(cg)
-    helpers.call_on_storages(cg.cluster, function(server)
-        server:exec(function()
-            local space
-            if box.info.ro == false then
-                space = box.schema.space.create('speedy_gonzales', {if_not_exists = true})
-
-                space:format({
-                    {name = 'id', type = 'unsigned'},
-                    {name = 'bucket_id', type = 'unsigned'},
-                })
-
-                space:create_index('pk', {
-                    parts = {'id'},
-                    if_not_exists = true,
-                })
-
-                space:create_index('bucket_id', {
-                    parts = {'bucket_id'},
-                    unique = false,
-                    if_not_exists = true,
-                })
-            end
-
-            local real_select_impl = rawget(_G, '_crud').select_on_storage
-            rawset(_G, '_real_select_impl', real_select_impl)
-
-            local real_select_readview_impl = rawget(_G, '_crud').select_readview_on_storage
-            rawset(_G, '_real_select_readview_impl', real_select_readview_impl)
-
-            -- Drop right before select to cause storage-side error.
-            -- Work guaranteed only with mode = 'write'.
-            local function erroneous_select_impl(...)
-                if box.info.ro == false then
-                    space:drop()
-                end
-
-                return real_select_impl(...)
-            end
-            rawget(_G, '_crud').select_on_storage = erroneous_select_impl
-
-            -- Close right before select to cause storage-side error.
-            -- Work guaranteed only with mode = 'write'.
-            local function erroneous_select_readview_impl(space_name, index_id, conditions, opts)
-                local list = box.read_view.list()
-
-                for k,v in pairs(list) do
-                    if v.id == opts.readview_id then
-                        list[k]:close()
-                    end
-                end
-
-                return real_select_readview_impl(space_name, index_id, conditions, opts)
-            end
-            rawget(_G, '_crud').select_readview_on_storage = erroneous_select_readview_impl
-        end)
-    end)
-end
-
 local function merger_process_storage_error(cg, read)
-    local _, err = read(cg, 'speedy_gonzales', {{'==', 'id', 1}})
+    local _, err = read(cg, 'customers', {{'==', 'id', 1}}, {_inject_storage_error = true})
     t.assert_not_equals(err, nil)
 
     local err_msg = err.err or tostring(err)
-    t.assert_str_contains(err_msg, "Space \"speedy_gonzales\" doesn't exist")
-end
-
-local function after_merger_process_storage_error(cg)
-    helpers.call_on_storages(cg.cluster, function(server)
-        server:exec(function()
-            local real_select_impl = rawget(_G, '_real_select_impl')
-            rawget(_G, '_crud').select_on_storage = real_select_impl
-
-            local real_select_readview_impl = rawget(_G, '_real_select_readview_impl')
-            rawget(_G, '_crud').select_readview_on_storage = real_select_readview_impl
-        end)
-    end)
+    t.assert_str_contains(err_msg, "Injected storage error")
 end
 
 
@@ -993,8 +922,6 @@ return {
     gh_373_read_with_decimal_condition_cases = gh_373_read_with_decimal_condition_cases,
     gh_373_read_with_datetime_condition_cases = gh_373_read_with_datetime_condition_cases,
     gh_373_read_with_interval_condition_cases = gh_373_read_with_interval_condition_cases,
-    before_merger_process_storage_error = before_merger_process_storage_error,
     merger_process_storage_error = merger_process_storage_error,
-    after_merger_process_storage_error = after_merger_process_storage_error,
     gh_422_nullability_cases = gh_422_nullability_cases,
 }

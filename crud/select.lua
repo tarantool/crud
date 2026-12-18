@@ -42,7 +42,12 @@ local function select_on_storage(space_name, index_id, conditions, opts)
         skip_sharding_hash_check = '?boolean',
         yield_every = '?number',
         fetch_latest_metadata = '?boolean',
+        _inject_storage_error = '?boolean',
     })
+
+    if opts._inject_storage_error then
+        SelectError:assert(false, "Injected storage error")
+    end
 
     local cursor = {}
     if opts.fetch_latest_metadata then
