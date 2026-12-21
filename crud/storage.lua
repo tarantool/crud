@@ -149,12 +149,24 @@ function storage.init(opts)
 end
 
 function storage.stop()
+    readview.set_thread_group(nil)
+
     if internal_stash.watcher ~= nil then
         internal_stash.watcher:unregister()
         internal_stash.watcher = nil
     end
 
     rawset(_G, utils.STORAGE_NAMESPACE, nil)
+end
+
+function storage.cfg(cfg)
+    checks({
+        readview_thread_group = '?string',
+    })
+
+    cfg = cfg or {}
+
+    readview.set_thread_group(cfg.readview_thread_group)
 end
 
 return storage

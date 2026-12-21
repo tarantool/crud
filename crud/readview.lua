@@ -1,6 +1,7 @@
 local fiber = require('fiber')
 local checks = require('checks')
 local errors = require('errors')
+local has_threads, threads = pcall(require, 'threads')
 
 local call = require('crud.common.call')
 local const = require('crud.common.const')
@@ -24,12 +25,17 @@ local SELECT_FUNC_NAME = 'select_readview_on_storage'
 local CLOSE_FUNC_NAME = 'readview_close_on_storage'
 local CRUD_CLOSE_FUNC_NAME = utils.get_storage_call(CLOSE_FUNC_NAME)
 
-if (not utils.tarantool_version_at_least(2, 11, 0))
-or (not utils.is_enterprise_package()) or (not has_merger) then
+local THREAD_READVIEW_OPEN_FUNC_NAME = 'crud.readview.open'
+local THREAD_READVIEW_CLOSE_FUNC_NAME = 'crud.readview.close'
+local THREAD_INIT_FUNC_NAME = 'crud.readview.init'
+local THREAD_STOP_FUNC_NAME = 'crud.readview.stop'
+
+if (not utils.tarantool_supports_readview()) or (not has_merger) then
     return {
         new = function()
             return nil, ReadviewError:new("Tarantool does not support readview")
         end,
+        set_thread_group = function() end,
         storage_api = {},
     }
 end
@@ -37,10 +43,26 @@ local select = require('crud.select.compat.select')
 
 local readview = {}
 
+local readview_thread_group
+
+if utils.tarantool_supports_threads() then
+    assert(has_threads)
+    threads.export(THREAD_READVIEW_OPEN_FUNC_NAME, function(readview_id)
+        local stash_readview = stash.get(stash.name.storage_readview)
+        stash_readview[readview_id] = box.read_view.open({id = readview_id})
+    end)
+    threads.export(THREAD_READVIEW_CLOSE_FUNC_NAME, function(readview_id)
+        local stash_readview = stash.get(stash.name.storage_readview)
+        local read_view = stash_readview[readview_id]
+        stash_readview[readview_id] = nil
+        if read_view ~= nil and read_view.status == 'open' then
+            read_view:close()
+        end
+    end)
+end
 
 local function readview_open_on_storage(readview_name)
-    if not utils.tarantool_version_at_least(2, 11, 0) or
-    not utils.is_enterprise_package() then
+    if not utils.tarantool_supports_readview() then
         ReadviewError:assert(false, ("Tarantool does not support readview"))
     end
     -- We store readview in stash because otherwise gc will delete it.
@@ -51,6 +73,12 @@ local function readview_open_on_storage(readview_name)
 
     if read_view == nil then
         ReadviewError:assert(false, ("Error creating readview"))
+    end
+
+    if readview_thread_group ~= nil then
+        assert(has_threads)
+        threads.call(readview_thread_group,
+            THREAD_READVIEW_OPEN_FUNC_NAME, {read_view.id})
     end
 
     return {
@@ -84,6 +112,11 @@ local function readview_close_on_storage(info)
     local list = box.read_view.list()
     for k,v in pairs(list) do
         if v.id == readview_id then
+            if readview_thread_group ~= nil then
+                assert(has_threads)
+                threads.call(readview_thread_group,
+                    THREAD_READVIEW_CLOSE_FUNC_NAME, {readview_id})
+            end
             list[k]:close()
             local stash_readview = stash.get(stash.name.storage_readview)
             stash_readview[readview_id] = nil
@@ -95,6 +128,8 @@ local function readview_close_on_storage(info)
 end
 
 local function select_readview_on_storage(space_name, index_id, conditions, opts)
+    assert(readview_thread_group == nil)
+
     dev_checks('string', 'number', '?table', {
         scan_value = 'table|cdata',
         after_tuple = '?table|cdata',
@@ -108,7 +143,12 @@ local function select_readview_on_storage(space_name, index_id, conditions, opts
         yield_every = '?number',
         fetch_latest_metadata = '?boolean',
         readview_id = 'number',
+        _inject_storage_error = '?boolean',
     })
+
+    if opts._inject_storage_error then
+        ReadviewError:assert(false, "Injected storage error")
+    end
 
     local cursor = {}
     if opts.fetch_latest_metadata then
@@ -125,44 +165,62 @@ local function select_readview_on_storage(space_name, index_id, conditions, opts
         }
     end
 
-    local list = box.read_view.list()
-    local space_readview
-
-    for k,v in pairs(list) do
+    local read_view
+    for _, v in pairs(box.read_view.list()) do
         if v.id == opts.readview_id then
-            space_readview = list[k].space[space_name]
+            read_view = v
         end
+    end
+
+    local space_readview
+    if read_view ~= nil then
+        space_readview = read_view.space[space_name]
     end
 
     if space_readview == nil then
         return ReadviewError:assert(false, "Space %q doesn't exist", space_name)
     end
 
-    local space = box.space[space_name]
-    if space == nil then
-        return ReadviewError:assert(false, "Space %q doesn't exist", space_name)
-    end
-    space_readview.format = space:format()
-
     local index_readview = space_readview.index[index_id]
     if index_readview == nil then
         return ReadviewError:assert(false, "Index with ID %s doesn't exist", index_id)
     end
-    local index = space.index[index_id]
-    if index == nil then
-        return ReadviewError:assert(false, "Index with ID %s doesn't exist", index_id)
+
+    -- space.format and index.parts were added in
+    -- https://github.com/tarantool/tarantool/commit/d7f70ce1bbacebe27f85754f6b88ad0eb8f86d20
+    -- For older versions, retrieve them from the original space.
+    if space_readview.format == nil then
+        local space = box.space[space_name]
+        if space == nil then
+            return ReadviewError:assert(false, "Space %q doesn't exist", space_name)
+        end
+        for index_id, index_readview in pairs(space_readview.index) do
+            if type(index_id) == 'number' and index_readview.parts == nil then
+                local index = space.index[index_id]
+                if index == nil then
+                    return ReadviewError:assert(false, "Index with ID %s doesn't exist", index_id)
+                end
+                index_readview.parts = table.deepcopy(index.parts)
+            end
+        end
+        local space_format = space:format()
+        space_readview.format = function()
+            return space_format
+        end
     end
 
-    local _, err = sharding.check_sharding_hash(space_name,
-                                                opts.sharding_func_hash,
-                                                opts.sharding_key_hash,
-                                                opts.skip_sharding_hash_check)
+    -- Sharding metadata could have changed since the read view was created
+    -- so we must check the hashes against the read view, not the box.
+    local _, err = sharding.check_readview_sharding_hash(read_view, space_name,
+                                                         opts.sharding_func_hash,
+                                                         opts.sharding_key_hash,
+                                                         opts.skip_sharding_hash_check)
 
     if err ~= nil then
         return nil, err
     end
 
-    local filter_func, err = select_filters.gen_func(space, index, conditions, {
+    local filter_func, err = select_filters.gen_func(space_readview, index_readview, conditions, {
         tarantool_iter = opts.tarantool_iter,
         scan_condition_num = opts.scan_condition_num,
     })
@@ -171,14 +229,13 @@ local function select_readview_on_storage(space_name, index_id, conditions, opts
     end
 
     -- execute select
-    local resp, err = select_executor.execute(space, index, filter_func, {
+    local resp, err = select_executor.execute(space_readview, index_readview, filter_func, {
         scan_value = opts.scan_value,
         after_tuple = opts.after_tuple,
         tarantool_iter = opts.tarantool_iter,
         limit = opts.limit,
         yield_every = opts.yield_every,
         readview = true,
-        readview_index = index_readview,
     })
     if err ~= nil then
         return ReadviewError:assert(false, "Failed to execute select: %s", err)
@@ -379,5 +436,39 @@ function readview.new(opts)
     return Readview_obj.create(vshard_router, opts)
 end
 
+if utils.tarantool_supports_threads() then
+    assert(has_threads)
+    local thread_funcs = {
+        [utils.STORAGE_NAMESPACE] = {
+            [SELECT_FUNC_NAME] = select_readview_on_storage,
+        }
+    }
+    threads.export(THREAD_INIT_FUNC_NAME, function()
+        box.iproto.export(thread_funcs)
+    end)
+    threads.export(THREAD_STOP_FUNC_NAME, function()
+        box.iproto.unexport(thread_funcs)
+    end)
+end
+
+function readview.set_thread_group(thread_group)
+    if thread_group == 'tx' then
+        thread_group = nil
+    end
+    ReadviewError:assert(
+        utils.tarantool_supports_threads() or thread_group == nil,
+        "Tarantool does not support application threads"
+    )
+    if readview_thread_group ~= thread_group then
+        if readview_thread_group ~= nil then
+            threads.call(readview_thread_group, THREAD_STOP_FUNC_NAME)
+        end
+        readview_thread_group = thread_group
+        if readview_thread_group ~= nil then
+            threads.eval(readview_thread_group, [[require('crud.readview')]])
+            threads.call(readview_thread_group, THREAD_INIT_FUNC_NAME)
+        end
+    end
+end
 
 return readview

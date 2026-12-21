@@ -1035,19 +1035,9 @@ for case_name_template, case in pairs(gh_373_types_cases) do
     end
 end
 
-pgroup.before_test(
-    'test_pairs_merger_process_storage_error',
-    read_scenario.before_merger_process_storage_error
-)
-
 pgroup.test_pairs_merger_process_storage_error = function(g)
     read_scenario.merger_process_storage_error(g, read_impl)
 end
-
-pgroup.after_test(
-    'test_pairs_merger_process_storage_error',
-    read_scenario.after_merger_process_storage_error
-)
 
 for case_name_template, case in pairs(read_scenario.gh_422_nullability_cases) do
     local case_name = 'test_' .. case_name_template:format('pairs')

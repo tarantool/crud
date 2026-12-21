@@ -32,6 +32,7 @@ local function build_select_iterator(vshard_router, space_name, user_conditions,
         call_opts = 'table',
         readview = '?boolean',
         readview_info = '?table',
+        _inject_storage_error = '?boolean',
     })
 
     opts = opts or {}
@@ -176,6 +177,7 @@ local function build_select_iterator(vshard_router, space_name, user_conditions,
         skip_sharding_hash_check = skip_sharding_hash_check,
         yield_every = yield_every,
         fetch_latest_metadata = opts.call_opts.fetch_latest_metadata,
+        _inject_storage_error = opts._inject_storage_error,
     }
     local merger
 
@@ -283,6 +285,9 @@ function select_module.pairs(space_name, user_conditions, opts)
         vshard_router = '?string|table',
 
         yield_every = '?number',
+
+        -- Undocumented option used in tests: makes storages return an error.
+        _inject_storage_error = '?boolean',
     })
 
     opts = opts or {}
@@ -353,6 +358,7 @@ function select_module.pairs(space_name, user_conditions, opts)
         },
         readview = opts.readview,
         readview_info = opts.readview_info,
+        _inject_storage_error = opts._inject_storage_error,
     }
 
     local iter, err = schema.wrap_func_reload(
@@ -423,6 +429,9 @@ local function select_module_call_xc(vshard_router, space_name, user_conditions,
         vshard_router = '?string|table',
 
         yield_every = '?number',
+
+        -- Undocumented option used in tests: makes storages return an error.
+        _inject_storage_error = '?boolean',
     })
 
     if opts.readview == true then
@@ -481,6 +490,7 @@ local function select_module_call_xc(vshard_router, space_name, user_conditions,
         },
         readview = opts.readview,
         readview_info = opts.readview_info,
+        _inject_storage_error = opts._inject_storage_error,
     }
 
     local iter, err = schema.wrap_func_reload(

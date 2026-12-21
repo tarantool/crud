@@ -124,6 +124,25 @@ local function set_modules_to_groups(groups)
     return groups
 end
 
+local function set_readview_threads_to_groups(groups)
+    for _, group in pairs(groups) do
+        if utils.is_group_a_sharding_storage(group) then
+            local role = 'roles.crud-storage'
+            local thread_group = 'crud.readview'
+
+            group.roles_cfg = group.roles_cfg or {}
+            group.roles_cfg[role] = group.roles_cfg[role] or {}
+            group.threads = group.threads or {}
+            group.threads.groups = group.threads.groups or {}
+
+            table.insert(group.threads.groups, {name = thread_group, size = 4})
+            group.roles_cfg[role].readview_thread_group = thread_group
+        end
+    end
+
+    return groups
+end
+
 -- Do not deepcopy anything here.
 local function new(cfg)
     checks({
@@ -132,6 +151,7 @@ local function new(cfg)
         storage_entrypoint = '?string',
         router_entrypoint = '?string',
         all_entrypoint = '?string',
+        readview_threads = '?boolean',
         env = '?table',
     })
 
@@ -175,6 +195,10 @@ local function new(cfg)
     local groups = cfg.groups
     groups = set_listen_uris_to_instances(groups)
     groups = set_modules_to_groups(groups)
+
+    if cfg.readview_threads then
+        groups = set_readview_threads_to_groups(groups)
+    end
 
     local replication = {
         failover = 'manual',

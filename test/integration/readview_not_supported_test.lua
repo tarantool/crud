@@ -1,5 +1,7 @@
 local t = require('luatest')
 
+local crud_utils = require('crud.common.utils')
+
 local helpers = require('test.helper')
 
 local pgroup = t.group('readview_not_supported', helpers.backend_matrix({
@@ -8,10 +10,8 @@ local pgroup = t.group('readview_not_supported', helpers.backend_matrix({
 
 
 pgroup.before_all(function(g)
-    if helpers.tarantool_version_at_least(2, 11, 0)
-    and require('luatest.tarantool').is_enterprise_package() then
-        t.skip("Readview is supported")
-    end
+    t.skip_if(crud_utils.tarantool_supports_readview(),
+              'readview is supported')
 
     helpers.start_default_cluster(g, 'srv_select')
 
