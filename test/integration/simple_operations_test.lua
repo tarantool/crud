@@ -18,6 +18,7 @@ end)
 
 pgroup.before_each(function(g)
     helpers.truncate_space_on_cluster(g.cluster, 'customers')
+    helpers.truncate_space_on_cluster(g.cluster, 'blobs')
     helpers.truncate_space_on_cluster(g.cluster, 'tags')
     helpers.truncate_space_on_cluster(g.cluster, 'notebook')
     helpers.reset_sequence_on_cluster(g.cluster, 'local_id')
@@ -2046,4 +2047,15 @@ pgroup.test_storage_compat_nil_bucket_id = function(g)
         'customers', 1, nil, {bucket_id = nil, skip_sharding_hash_check = true},
     })
     t.assert_equals(err, nil)
+end
+
+pgroup.test_insert_varbinary = function(g)
+    local result, err = g.router:eval([[
+        -- Build data from raw bytes since 2.11 doesn't have `require('varbinary')`.
+        local data = require('msgpack').object_from_raw('\xc4\x02\x00\xff')
+        return require('crud').insert('blobs', {1, box.NULL, data})
+    ]])
+
+    t.assert_equals(err, nil)
+    t.assert_equals(tostring(result.rows[1][3]), '\x00\xff')
 end
